@@ -1,0 +1,65 @@
+services:
+  mongodb:
+    image: mongo:8.0-noble
+    volumes:
+      - mongo-data:/data/db
+    ports:
+      - "127.0.0.1:27018:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 })"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  acquisition-service:
+    build: ./acquisition-service
+    env_file: ./acquisition-service/.env
+    environment:
+      PORT: "3001"
+      MONGO_URI: mongodb://mongodb:27017/prediction
+      NODE_EXTRA_CA_CERTS: /certs/kunna-intermedio.pem
+    volumes:
+      - "${KUNNA_CERT_PATH:-/home/manel/.config/acquisition-service/kunna-intermedio.pem}:/certs/kunna-intermedio.pem:ro"
+    ports:
+      - "127.0.0.1:3001:3001"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  prediction-service:
+    build: ./prediction-service
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017
+      MONGODB_DB: prediction_service
+    ports:
+      - "127.0.0.1:3002:3002"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  orchestrator-service:
+    build: ./orchestrator-service
+    environment:
+      PORT: "8080"
+      ACQUISITION_URL: http://acquisition-service:3001/samples
+      PREDICTION_URL: http://prediction-service:3002/predictions
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      acquisition-service:
+        condition: service_healthy
+      prediction-service:
+        condition: service_healthy
+
+volumes:
+  mongo-data:
