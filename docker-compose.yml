@@ -61,5 +61,11 @@ services:
       prediction-service:
         condition: service_healthy
 
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT_FRONTEND:-80}:80"
+
 volumes:
   mongo-data:
